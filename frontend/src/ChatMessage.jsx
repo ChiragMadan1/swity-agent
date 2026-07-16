@@ -23,6 +23,15 @@ function linkifyTicketIds(text) {
   )
 }
 
+function SpeakerIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
+      <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+    </svg>
+  )
+}
+
 function ThumbsUpIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
@@ -68,6 +77,7 @@ export default function ChatMessage({
   escalated,
   ticketId,
   showFeedback = true,
+  onSpeak,
 }) {
   const isUser = role === 'user'
   // Dummy feedback state — not wired to a backend yet, purely visual for now.
@@ -100,34 +110,48 @@ export default function ChatMessage({
 
         {!isUser && escalated && ticketId && typingDone && <TicketWidget ticketId={ticketId} />}
 
-        {!isUser && showFeedback && (
+        {!isUser && (showFeedback || onSpeak) && (
           <div className="flex items-center gap-1 px-1">
-            <button
-              type="button"
-              onClick={() => setFeedback((f) => (f === 'up' ? null : 'up'))}
-              aria-label="Helpful"
-              aria-pressed={feedback === 'up'}
-              className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
-                feedback === 'up'
-                  ? 'bg-swish-green/15 text-swish-green'
-                  : 'text-gray-400 hover:bg-swish-green/10 hover:text-swish-green'
-              }`}
-            >
-              <ThumbsUpIcon />
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeedback((f) => (f === 'down' ? null : 'down'))}
-              aria-label="Not helpful"
-              aria-pressed={feedback === 'down'}
-              className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
-                feedback === 'down'
-                  ? 'bg-red-100 text-red-500'
-                  : 'text-gray-400 hover:bg-red-50 hover:text-red-500'
-              }`}
-            >
-              <ThumbsDownIcon />
-            </button>
+            {onSpeak && (
+              <button
+                type="button"
+                onClick={onSpeak}
+                aria-label="Read aloud"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-swish-green/10 hover:text-swish-green"
+              >
+                <SpeakerIcon />
+              </button>
+            )}
+            {showFeedback && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setFeedback((f) => (f === 'up' ? null : 'up'))}
+                  aria-label="Helpful"
+                  aria-pressed={feedback === 'up'}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
+                    feedback === 'up'
+                      ? 'bg-swish-green/15 text-swish-green'
+                      : 'text-gray-400 hover:bg-swish-green/10 hover:text-swish-green'
+                  }`}
+                >
+                  <ThumbsUpIcon />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedback((f) => (f === 'down' ? null : 'down'))}
+                  aria-label="Not helpful"
+                  aria-pressed={feedback === 'down'}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors ${
+                    feedback === 'down'
+                      ? 'bg-red-100 text-red-500'
+                      : 'text-gray-400 hover:bg-red-50 hover:text-red-500'
+                  }`}
+                >
+                  <ThumbsDownIcon />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

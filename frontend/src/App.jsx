@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import ChatMessage from './ChatMessage'
 import LandingScreen from './LandingScreen'
 import TransitionOverlay from './TransitionOverlay'
-import { sendMessage } from './api'
+import { sendMessage, transcribeAudio } from './api'
+import useLiveTranscript from './useLiveTranscript'
+import useRecorder from './useRecorder'
+import useSpeechPlayer from './useSpeechPlayer'
 import chatBackground from './assets/chat-background.png'
 import swishLogoCompact from './assets/swish-logo-compact.png'
 import swityAvatar from './assets/swity-avatar.png'
@@ -51,6 +54,14 @@ function MicIcon() {
   )
 }
 
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  )
+}
+
 function SendIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
@@ -69,11 +80,20 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [loadingPhraseIndex, setLoadingPhraseIndex] = useState(0)
+  const [transcribing, setTranscribing] = useState(false)
   const bottomRef = useRef(null)
+  const { recording, start: startRecording, stop: stopRecording } = useRecorder()
+  const { speak: speakText, stop: stopSpeaking } = useSpeechPlayer()
+  const {
+    transcript: liveTranscript,
+    start: startLivePreview,
+    stop: stopLivePreview,
+    reset: resetLivePreview,
+  } = useLiveTranscript()
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
+  }, [messages, loading, recording, transcribing, liveTranscript])
 
   useEffect(() => {
     if (!loading) return
@@ -84,10 +104,11 @@ export default function App() {
     return () => clearInterval(interval)
   }, [loading])
 
-  async function sendUserMessage(text) {
+  async function sendUserMessage(text, { spoken = false } = {}) {
     const trimmed = text.trim()
     if (!trimmed || loading) return
 
+    stopSpeaking()
     setMessages((prev) => [...prev, { role: 'user', content: trimmed }])
     setLoading(true)
     setError(null)
@@ -104,10 +125,44 @@ export default function App() {
           ticketId: data.ticket_id,
         },
       ])
+      // Voice-initiated turns get a spoken reply; typed turns stay silent.
+      if (spoken) speakText(data.response)
     } catch (err) {
       setError(err.message || 'Something went wrong reaching Swity. Please try again.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function handleMicClick() {
+    if (loading || transcribing) return
+
+    if (recording) {
+      setTranscribing(true)
+      stopLivePreview()
+      let text = null
+      try {
+        const blob = await stopRecording()
+        if (blob) text = await transcribeAudio(blob)
+      } catch (err) {
+        setError(err.message || 'Something went wrong reaching Swity. Please try again.')
+      } finally {
+        // Clear the live preview bubble in the same pass that (potentially)
+        // appends the real user message below, so the text never doubles up.
+        resetLivePreview()
+        setTranscribing(false)
+      }
+      if (text) await sendUserMessage(text, { spoken: true })
+      return
+    }
+
+    stopSpeaking()
+    setError(null)
+    try {
+      await startRecording()
+      startLivePreview()
+    } catch {
+      setError('Swity needs microphone access for voice mode — please allow it and try again.')
     }
   }
 
@@ -193,8 +248,19 @@ export default function App() {
                 escalated={m.escalated}
                 ticketId={m.ticketId}
                 showFeedback={m.showFeedback ?? true}
+                onSpeak={m.role === 'assistant' ? () => speakText(m.content) : undefined}
               />
             ))}
+
+            {/* Live voice preview — what the browser hears while recording, replaced
+                by the backend's authoritative transcript once it comes back. */}
+            {(recording || transcribing) && (
+              <div className="flex justify-end">
+                <div className="max-w-[75%] rounded-2xl rounded-br-sm bg-swish-green/60 px-4 py-2.5 text-sm italic leading-relaxed whitespace-pre-wrap text-white shadow-sm">
+                  {liveTranscript || (recording ? 'Listening…' : 'Transcribing…')}
+                </div>
+              </div>
+            )}
 
             {messages.length <= 1 && (
               <div className="flex flex-wrap justify-center gap-2 px-2 py-1">
@@ -239,10 +305,25 @@ export default function App() {
         >
           <button
             type="button"
-            aria-label="Speech to text (coming soon)"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-swish-gray transition-colors hover:bg-swish-green/10 hover:text-swish-green"
+            onClick={handleMicClick}
+            disabled={loading || transcribing}
+            aria-label={recording ? 'Stop recording and send' : 'Speak to Swity'}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
+              recording
+                ? 'animate-pulse bg-red-500 text-white'
+                : 'text-swish-gray hover:bg-swish-green/10 hover:text-swish-green'
+            }`}
           >
-            <MicIcon />
+            {transcribing ? (
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-swish-green border-t-transparent"
+              />
+            ) : recording ? (
+              <StopIcon />
+            ) : (
+              <MicIcon />
+            )}
           </button>
 
           <input

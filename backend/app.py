@@ -8,11 +8,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel
 
+import voice
 from graph import graph
 
 logger = logging.getLogger("app")
@@ -54,6 +56,14 @@ class ChatResponse(BaseModel):
     ticket_id: str | None = None
 
 
+class TranscribeResponse(BaseModel):
+    text: str
+
+
+class SpeakRequest(BaseModel):
+    text: str
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     conversation_id = request.conversation_id or str(uuid.uuid4())
@@ -87,6 +97,44 @@ def chat(request: ChatRequest) -> ChatResponse:
         escalated=result.get("escalate", False),
         ticket_id=result.get("ticket_id"),
     )
+
+
+@app.post("/transcribe", response_model=TranscribeResponse)
+async def transcribe(audio: UploadFile = File(...)) -> TranscribeResponse:
+    audio_bytes = await audio.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio upload.")
+
+    try:
+        text = voice.transcribe(audio_bytes, audio.filename or "recording.webm")
+    except Exception:
+        logger.exception("Transcription failed")
+        raise HTTPException(status_code=503, detail=STANDARD_ERROR_MESSAGE)
+
+    return TranscribeResponse(text=text)
+
+
+@app.post("/speak")
+def speak(request: SpeakRequest) -> StreamingResponse:
+    if not request.text.strip():
+        raise HTTPException(status_code=400, detail="text must not be empty.")
+
+    stream = voice.synthesize_stream(request.text)
+    try:
+        # Pull the first chunk before responding, so provider errors still surface
+        # as a clean 503 instead of a stream that breaks mid-response.
+        first_chunk = next(stream, b"")
+    except Exception:
+        logger.exception("Speech synthesis failed")
+        raise HTTPException(status_code=503, detail=STANDARD_ERROR_MESSAGE)
+
+    def chunks():
+        yield first_chunk
+        yield from stream
+
+    # Raw 24kHz 16-bit mono PCM — the frontend's streaming player (useSpeechPlayer)
+    # is hardcoded to this format.
+    return StreamingResponse(chunks(), media_type="audio/pcm")
 
 
 @app.get("/health")

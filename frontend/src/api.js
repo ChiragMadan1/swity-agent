@@ -25,3 +25,45 @@ export async function sendMessage(conversationId, message) {
 
   return res.json()
 }
+
+export async function transcribeAudio(blob) {
+  const form = new FormData()
+  const extension = blob.type.includes('mp4') ? 'mp4' : 'webm'
+  form.append('audio', blob, `recording.${extension}`)
+
+  let res
+
+  try {
+    res = await fetch(`${API_BASE_URL}/transcribe`, { method: 'POST', body: form })
+  } catch {
+    throw new Error(FALLBACK_ERROR_MESSAGE)
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.detail || FALLBACK_ERROR_MESSAGE)
+  }
+
+  const data = await res.json()
+  return data.text
+}
+
+// Returns the raw streaming Response — the body is raw 24kHz 16-bit mono PCM
+// audio, played chunk-by-chunk by useSpeechPlayer as it downloads.
+export async function synthesizeSpeech(text) {
+  let res
+
+  try {
+    res = await fetch(`${API_BASE_URL}/speak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+  } catch {
+    throw new Error(FALLBACK_ERROR_MESSAGE)
+  }
+
+  if (!res.ok) throw new Error(FALLBACK_ERROR_MESSAGE)
+
+  return res
+}
